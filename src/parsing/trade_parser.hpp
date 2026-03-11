@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "../types/trade_event.hpp"
+#include "../utils/trade_event.hpp"
 
 class Parser {
 public:

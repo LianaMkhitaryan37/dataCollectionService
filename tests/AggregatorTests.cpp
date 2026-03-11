@@ -1,42 +1,44 @@
-/*TEST(AggregatorTests, CorrectStatistics)
+#include <gtest/gtest.h>
+
+#include <aggregator.hpp>
+#include <thread>
+
+#include "helpers/StatsTestAccessor.hpp"
+
+TEST(AggregatorTests, CorrectStatistics)
 {
-    Aggregator agg(1000);
+    Aggregator agg(std::chrono::milliseconds(1000));
 
-    agg.addTrade("BTCUSDT", 100, 1);
-    agg.addTrade("BTCUSDT", 110, 2);
+    agg.addTrade("BTCUSDT", 100, 1, false);
+    agg.addTrade("BTCUSDT", 110, 2, true);
 
-    auto stats = agg.getStats("BTCUSDT");
+    const auto& state = agg.getState();
+    ASSERT_TRUE(state.contains("BTCUSDT"));
 
-    EXPECT_EQ(stats.tradeCount, 2);
-    EXPECT_DOUBLE_EQ(stats.minPrice, 100);
-    EXPECT_DOUBLE_EQ(stats.maxPrice, 110);
-    EXPECT_DOUBLE_EQ(stats.volume, 3);
+    const auto& stats = access(state.at("BTCUSDT"));
+
+    EXPECT_EQ(stats.tradeCount(), 2);
+    EXPECT_DOUBLE_EQ(stats.minPrice(), 100);
+    EXPECT_DOUBLE_EQ(stats.maxPrice(), 110);
+    EXPECT_DOUBLE_EQ(stats.volumeSum(), 320);
 }
 
 TEST(AggregatorTests, WindowExpiration)
 {
-    Aggregator agg(100);
+    Aggregator agg(std::chrono::milliseconds(100));
 
-    agg.addTrade("BTCUSDT", 100, 1);
+    agg.addTrade("BTCUSDT", 100, 1, false);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
-    agg.addTrade("BTCUSDT", 110, 1);
+    agg.addTrade("BTCUSDT", 110, 1, false);
 
-    auto stats = agg.getStats("BTCUSDT");
+    const auto& state = agg.getState();
+    ASSERT_TRUE(state.contains("BTCUSDT"));
 
-    EXPECT_EQ(stats.tradeCount, 1);
+    const auto& stats = access(state.at("BTCUSDT"));
+
+    EXPECT_EQ(stats.tradeCount(), 1);
+    EXPECT_DOUBLE_EQ(stats.minPrice(), 110);
+    EXPECT_DOUBLE_EQ(stats.maxPrice(), 110);
 }
-
-TEST(MarketAggregatorTests, TracksMinAndMaxPrice)
-{
-    MarketAggregator agg;
-
-    agg.processTrade({"BTCUSDT", 200, 1, 1});
-    agg.processTrade({"BTCUSDT", 100, 1, 2});
-    agg.processTrade({"BTCUSDT", 300, 1, 3});
-
-    EXPECT_DOUBLE_EQ(agg.minPrice(), 100);
-    EXPECT_DOUBLE_EQ(agg.maxPrice(), 300);
-}
-    */

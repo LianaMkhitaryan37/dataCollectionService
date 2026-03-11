@@ -14,4 +14,5 @@ find_package(GTest REQUIRED)
 add_subdirectory(src)
 add_subdirectory(tests)
 
+configure_file(${CMAKE_SOURCE_DIR}/config.json ${CMAKE_BINARY_DIR}/config.json COPYONLY)
 enable_testing()

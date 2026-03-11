@@ -1,0 +1,5 @@
+{
+    "trading_pairs": ["btcusdt@trade", "ethusdt@trade", "bnbusdt@trade"],
+    "aggregation_window_ms": 5000,
+    "serialization_interval_ms": 1000
+}

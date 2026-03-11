@@ -10,7 +10,7 @@ public:
     void reset();
     bool isEmpty() const;
     friend std::ostream &operator<<(std::ostream &os, const Stats &v);
-private:
+protected:
     uint64_t trades = 0;
     uint64_t buy = 0;
     uint64_t sell = 0;

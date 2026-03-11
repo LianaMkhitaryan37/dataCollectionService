@@ -1,20 +1,11 @@
-#include <boost/beast/websocket.hpp>
-#include <boost/beast/core.hpp>
-#include <boost/asio.hpp>
-#include <boost/asio/ssl.hpp>
-
-#include <chrono>
 #include <iostream>
-#include <thread>
 
-#include <boost/beast/core.hpp>
-#include <boost/beast/websocket.hpp>
-#include <boost/beast/websocket/ssl.hpp>
-
-#include <iostream>
-#include <thread>
-
-#include "../queue/queue_manager.hpp"
+#include "../queue/queue_sink.hpp"
+#include "../configs/config_loader.hpp"
+#include "../utils/shut_down.hpp"
+#include "../utils/stream_target_builder.hpp"
+#include "../utils/clock.hpp"
+#include "beast_websocket_session.hpp"
 #include "websocket_client.hpp"
 
 namespace net   = boost::asio;
@@ -25,20 +16,33 @@ using tcp       = net::ip::tcp;
 
 using namespace std::chrono_literals;
 
-static constexpr const char* HOST = "stream.binance.com";
-static constexpr const char* PORT = "9443";
-static constexpr const char* TARGET = "/stream?streams=btcusdt@trade/ethusdt@trade";
+namespace {
+ constexpr const char* HOST = "stream.binance.com";
+ constexpr const char* PORT = "9443";
+}
 
 BinanceWebSocketClient::BinanceWebSocketClient()
-    : ssl_ctx_(ssl::context::tlsv12_client),
-      resolver_(ioc_)
+    : _ws(std::make_unique<BeastWebSocketSession>()),
+      _sink(std::make_unique<QueueSink>()),
+      _clock(std::make_unique<SystemClock>())
 {
-    ssl_ctx_.set_default_verify_paths();
+}
+
+BinanceWebSocketClient::~BinanceWebSocketClient() = default;
+
+BinanceWebSocketClient::BinanceWebSocketClient(
+        std::unique_ptr<IWebSocketSession> ws,
+        std::unique_ptr<IMessageSink> sink,
+        std::unique_ptr<IClock> clock)
+    : _ws(std::move(ws)),
+      _sink(std::move(sink)),
+      _clock(std::move(clock))
+{
 }
 
 void BinanceWebSocketClient::run()
 {
-    while (true)
+    while (!Shutdown::requested())
     {
         try
         {
@@ -57,59 +61,27 @@ void BinanceWebSocketClient::run()
 
 void BinanceWebSocketClient::connect()
 {
-    ws_ = std::make_unique<
-        ws::stream<ssl::stream<tcp::socket>>>(ioc_, ssl_ctx_);
+    const auto& streams =
+        ConfigLoader::instance().tradingPairs();
 
-    auto results = resolver_.resolve(HOST, PORT);
+    auto target = StreamTargetBuilder::build(streams);
 
-    net::connect(ws_->next_layer().next_layer(),
-                 results.begin(),
-                 results.end());
+    _ws->connect("stream.binance.com", "9443", target);
 
-    // TLS SNI (important for Binance)
-    if(!SSL_set_tlsext_host_name(
-        ws_->next_layer().native_handle(), HOST))
-    {
-        throw std::runtime_error("SNI setup failed");
-    }
-
-    ws_->next_layer().handshake(ssl::stream_base::client);
-
-    ws_->set_option(ws::stream_base::timeout::suggested(
-        beast::role_type::client));
-
-    ws_->set_option(ws::stream_base::decorator(
-        [](ws::request_type& req)
-        {
-            req.set(beast::http::field::user_agent,
-                    "market-data-service");
-        }));
-
-    ws_->handshake(HOST, TARGET);
-
-    ws_->binary(false);
-    ws_->read_message_max(64 * 1024 * 1024);
-    last_msg_ = std::chrono::steady_clock::now();
+    _last_msg = _clock->now();
 }
 
 void BinanceWebSocketClient::read_loop()
 {
-    while (true)
+    std::string msg;
+    msg.reserve(4096);
+    while (!Shutdown::requested())
     {
-        ws_->read(buffer_);
+        _ws->read(msg);
 
-        last_msg_ = std::chrono::steady_clock::now();
+        _last_msg = _clock->now();
 
-        std::string msg(
-            static_cast<const char*>(buffer_.data().data()),
-            buffer_.size());
-        std::cout << msg <<std::endl;
-        // push to queue / parser
-        auto& rawQueue = QueueManager::instance().rawQueue();
-
-        rawQueue.push(msg);
-
-        buffer_.consume(buffer_.size());
+        _sink->push(std::move(msg));
 
         check_heartbeat();
     }
@@ -119,7 +91,7 @@ void BinanceWebSocketClient::check_heartbeat()
 {
     auto now = std::chrono::steady_clock::now();
 
-    if (now - last_msg_ > 30s)
+    if (now - _last_msg > 30s)
     {
         throw std::runtime_error("heartbeat timeout");
     }
@@ -127,7 +99,7 @@ void BinanceWebSocketClient::check_heartbeat()
 
 void BinanceWebSocketClient::reconnect()
 {
-    ws_.reset();
+    _ws->close();
 
     std::this_thread::sleep_for(2s);
 }

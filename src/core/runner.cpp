@@ -1,8 +1,9 @@
-#include <iostream> 
+#include <iostream>
 #include <thread>
-#include <chrono>  
+#include <chrono>
+#include <unordered_map>
 
-#include "../types/shut_down.hpp"
+#include "../utils/shut_down.hpp"
 #include "runner.hpp"
 #include "../monitoring/metrics.hpp"
 #include "../aggregator/aggregator.hpp"
@@ -10,119 +11,134 @@
 #include "../queue/queue_manager.hpp"
 #include "../network/websocket_client.hpp"
 #include "../parsing/trade_parser.hpp"
+#include "../configs/config_loader.hpp"
 
-void monitoring_thread()
+namespace
 {
-    while(!Shutdown::requested())
+
+    using Clock = std::chrono::steady_clock;
+
+    constexpr auto kIdleSleep = std::chrono::milliseconds(1);
+    constexpr auto kMonitoringTick = std::chrono::seconds(10);
+
+    void monitoringThread()
     {
-        std::cout
-            << "raw_drops=" << Metrics::rawQueueDrops
-            << " trade_drops=" << Metrics::tradeQueueDrops
-            << " parse_errors=" << Metrics::parseErrors
-            << std::endl;
-
-        std::this_thread::sleep_for(std::chrono::seconds(10));
-    }
-}
-
-void aggregator_thread()
-{
-    Aggregator aggregator(std::chrono::milliseconds(5000));
-    StatsFileWriter writer("aggregated_stats.log");
-
-    std::unordered_map<std::string, uint64_t> lastTradeId;
-
-    constexpr auto flushInterval = std::chrono::seconds(5);
-    auto nextFlush = std::chrono::steady_clock::now() + flushInterval;
-    auto& trade_queue = QueueManager::instance().tradeQueue();
-
-    while (!Shutdown::requested())
-    {
-        TradeEvent ev;
-
-        if (trade_queue.pop(ev))
+        while (!Shutdown::requested())
         {
-            const std::string symbol(ev.symbol);
+            if (Metrics::rawQueueDrops > 0 || Metrics::tradeQueueDrops > 0 || Metrics::parseErrors > 0)
+            {
 
-            auto [it, inserted] =
-                lastTradeId.try_emplace(symbol, ev.trade_id);
+                std::cout
+                    << "raw_drops=" << Metrics::rawQueueDrops
+                    << " trade_drops=" << Metrics::tradeQueueDrops
+                    << " parse_errors=" << Metrics::parseErrors
+                    << std::endl;
+            }
+            std::this_thread::sleep_for(kMonitoringTick);
+        }
+    }
 
-            if (!inserted && ev.trade_id <= it->second)
+    void parserThread()
+    {
+        auto &rawQueue = QueueManager::instance().rawQueue();
+        auto &tradeQueue = QueueManager::instance().tradeQueue();
+
+        std::unordered_map<std::string, uint64_t> lastTradeId;
+        lastTradeId.reserve(256);
+
+        while (!Shutdown::requested())
+        {
+            std::string msg;
+
+            if (!rawQueue.pop(msg))
+            {
+                std::this_thread::sleep_for(kIdleSleep);
                 continue;
-
-            it->second = ev.trade_id;
-
-            aggregator.addTrade(symbol, ev.price, ev.quantity, ev.maker);
-        }
-
-        const auto now = std::chrono::steady_clock::now();
-
-        if (now >= nextFlush)
-        {
-            writer.write(aggregator.getState());
-
-            nextFlush += flushInterval;
-        }
-
-        if (!trade_queue.read_available())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-}
-
-void parser_thread() {
-    std::unordered_map<std::string, uint64_t> last_trade_id;
-
-    auto& raw_queue   = QueueManager::instance().rawQueue();
-    auto& trade_queue = QueueManager::instance().tradeQueue();
-
-    while (!Shutdown::requested()) {
-        std::string msg;
-
-        if (raw_queue.pop(msg)) {
-
+            }
             auto tradeOpt = Parser::parseTrade(msg);
-            if (!tradeOpt.has_value())
+            if (!tradeOpt)
+            {
+                Metrics::tradeQueueDrops++;
+                continue;
+            }
+
+            TradeEvent &ev = *tradeOpt;
+
+            auto &lastId = lastTradeId[ev.symbol];
+
+            if (lastId && ev.trade_id <= lastId)
                 continue;
 
-            TradeEvent ev = *tradeOpt;
-            std::string symbol(ev.symbol);
+            if (lastId && ev.trade_id != lastId + 1)
+            {
+                std::cerr
+                    << "[Gap] " << ev.symbol
+                    << " last=" << lastId
+                    << " current=" << ev.trade_id
+                    << std::endl;
 
-            // Sequence gap detection
-            auto it = last_trade_id.find(symbol);
-            if (it != last_trade_id.end()) {
-                if (ev.trade_id != it->second + 1) {
-                    std::cerr << "[Gap] " << symbol
-                              << " last=" << it->second
-                              << " current=" << ev.trade_id << "\n";
-
-                    // fetch_missing_trades(symbol, it->second + 1, ev.trade_id - 1);
-                }
+                Metrics::tradeQueueDrops++;
             }
 
-            last_trade_id[symbol] = ev.trade_id;
+            lastId = ev.trade_id;
 
-            // Push to lock-free trade queue
-            while (!trade_queue.push(ev)) {
-                std::this_thread::yield(); // spin if full
+            while (!tradeQueue.push(ev))
+            {
+                std::this_thread::yield();
             }
-
-        } else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
-}
 
-void Runner::run() {
+    void aggregatorThread()
+    {
+        const auto &configs = ConfigLoader::instance();
+        const auto &aggregationWind = std::chrono::milliseconds(configs.aggregationWindowMs());
+        Aggregator aggregator(aggregationWind);
+        StatsFileWriter writer("aggregated_stats.log");
+
+        auto &tradeQueue = QueueManager::instance().tradeQueue();
+        const auto &flushInterval = std::chrono::milliseconds(configs.serializationIntervalMs());
+        auto nextFlush = Clock::now() + flushInterval;
+
+        while (!Shutdown::requested())
+        {
+            TradeEvent ev;
+
+            if (tradeQueue.pop(ev))
+            {
+                aggregator.addTrade(ev.symbol, ev.price, ev.quantity, ev.maker);
+                continue;
+            }
+
+            const auto now = Clock::now();
+
+            if (now >= nextFlush)
+            {
+                writer.write(aggregator.getState());
+                nextFlush += flushInterval;
+            }
+
+            std::this_thread::sleep_for(kIdleSleep);
+        }
+    }
+
+} // namespace
+
+void Runner::run()
+{
+    ConfigLoader::instance().load("config.json");
+
     BinanceWebSocketClient client;
 
-    std::thread net_thread(
-        [&](){ client.run(); });
+    std::thread networkThread([&client]
+                              { client.run(); });
 
-    std::thread parser(parser_thread);
-    std::thread agg(aggregator_thread);
-    std::thread monitoring(monitoring_thread);
-    net_thread.join();
+    std::thread parser(parserThread);
+    std::thread aggregator(aggregatorThread);
+    std::thread monitoring(monitoringThread);
+
+    networkThread.join();
     parser.join();
-    agg.join();
+    aggregator.join();
     monitoring.join();
 }

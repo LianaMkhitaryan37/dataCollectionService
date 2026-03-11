@@ -6,14 +6,16 @@
 TEST(ParserTests, ValidTradeMessage)
 {
     std::string msg = R"({
-    "e": "trade",           
-    "E": 1672515782136,     
-    "s": "BNBBTC",          
-    "t": 12345,             
-    "p": "0.001",          
-    "q": "100",             
-    "T": 1672515782136,    
-    "m": true              
+    "data": {
+        "e": "trade",           
+        "E": 1672515782136,     
+        "s": "BNBBTC",          
+        "t": 12345,             
+        "p": "0.001",          
+        "q": "100",             
+        "T": 1672515782136,    
+        "m": true  
+    }            
     })";
 
     auto tradeOptional = Parser::parseTrade(msg);
@@ -39,7 +41,7 @@ TEST(ParserTests, HandlesMissingFieldsGracefully)
     Parser parser;
 
     std::string json =
-        R"({"e":"trade","s":"BTCUSDT"})";
+        R"("data": {{"e":"trade","s":"BTCUSDT"}})";
 
     EXPECT_FALSE(
         parser.parseTrade(json).has_value());

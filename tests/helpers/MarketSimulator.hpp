@@ -11,7 +11,7 @@ class MarketSimulator
 public:
     using Callback = std::function<void(const std::string&)>;
 
-    MarketSimulator(const std::vector<const std::string&>& symbols);
+    MarketSimulator(const std::vector<std::string_view>& symbols);
 
     void start(int messagesPerSecond, Callback callback);
     void stop();
@@ -21,7 +21,7 @@ public:
         int driftMsMax,
         Callback callback);
 private:
-    std::vector<const std::string& > _symbols;
+    std::vector<std::string_view> _symbols;
 
     std::atomic<bool> _running{false};
     std::thread _worker;

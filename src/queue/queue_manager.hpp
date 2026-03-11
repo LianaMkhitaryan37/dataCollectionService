@@ -3,7 +3,7 @@
 #include <string>
 #include <boost/lockfree/spsc_queue.hpp>
 
-#include "../types/trade_event.hpp"
+#include "../utils/trade_event.hpp"
 
 static constexpr size_t RAW_QUEUE_SIZE = 65536;
 static constexpr size_t TRADE_QUEUE_SIZE = 65536;
@@ -21,21 +21,11 @@ using RawQueue =
 class QueueManager
 {
 public:
-    static QueueManager& instance()
-    {
-        static QueueManager inst;
-        return inst;
-    }
+    static QueueManager& instance();
 
-    RawQueue& rawQueue()
-    {
-        return _rawQueue;
-    }
+    RawQueue& rawQueue();
 
-    TradeQueue &tradeQueue()
-    {
-        return _tradeQueue;
-    }
+    TradeQueue &tradeQueue();
 
 private:
     RawQueue _rawQueue;

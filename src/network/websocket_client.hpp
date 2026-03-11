@@ -1,36 +1,34 @@
 #pragma once
 
-#include <boost/asio.hpp>
-#include <boost/asio/ssl.hpp>
-#include <boost/beast/websocket.hpp>
-
+#include <memory>
 #include <chrono>
-#include <string>
+
+class IWebSocketSession;
+class IMessageSink;
+class IClock;
 
 class BinanceWebSocketClient
 {
 public:
     BinanceWebSocketClient();
+    virtual ~BinanceWebSocketClient(); 
+
     void run();
+protected:
+    BinanceWebSocketClient(std::unique_ptr<IWebSocketSession> ws,
+                           std::unique_ptr<IMessageSink> sink,
+                           std::unique_ptr<IClock> clock);
 
 private:
     void connect();
     void read_loop();
-    void reconnect();
     void check_heartbeat();
+    void reconnect();
 
 private:
-    boost::asio::io_context ioc_;
-    boost::asio::ssl::context ssl_ctx_;
-    boost::asio::ip::tcp::resolver resolver_;
+    std::unique_ptr<IWebSocketSession> _ws;
+    std::unique_ptr<IMessageSink> _sink;
+    std::unique_ptr<IClock> _clock;
 
-    std::unique_ptr<
-        boost::beast::websocket::stream<
-            boost::asio::ssl::stream<
-                boost::asio::ip::tcp::socket>>>
-        ws_;
-
-    boost::beast::flat_buffer buffer_;
-
-    std::chrono::steady_clock::time_point last_msg_;
+    std::chrono::steady_clock::time_point _last_msg;
 };
