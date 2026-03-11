@@ -14,6 +14,8 @@ target_link_libraries(unit_tests PRIVATE
     trade_parser
     network
     aggregator
+    config_loader
+    utils
     simulator
     GTest::gtest
     GTest::gmock

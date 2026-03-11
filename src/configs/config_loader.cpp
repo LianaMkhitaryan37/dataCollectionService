@@ -25,7 +25,7 @@ void ConfigLoader::load(const std::string& path)
     if (doc.Parse(buffer.str().c_str()).HasParseError())
         throw std::runtime_error("Invalid JSON in config file");
 
-    if (!doc.HasMember("trading_pairs") || !doc["trading_pairs"].IsArray())
+    if (!doc.HasMember("trading_pairs") || !doc["trading_pairs"].IsArray() || doc["trading_pairs"].Empty())
         throw std::runtime_error("Missing or invalid 'trading_pairs'");
 
     if (!doc.HasMember("aggregation_window_ms"))

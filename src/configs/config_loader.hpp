@@ -3,11 +3,6 @@
 #include <string>
 #include <vector>
 
-#pragma once
-
-#include <string>
-#include <vector>
-
 class ConfigLoader
 {
 public:
