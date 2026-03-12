@@ -45,6 +45,7 @@ void ConfigLoader::load(const std::string& path)
     _aggregation_window_ms = doc["aggregation_window_ms"].GetInt();
     _serialization_interval_ms = doc["serialization_interval_ms"].GetInt();
 }
+
 const std::vector<std::string>& ConfigLoader::tradingPairs() const noexcept
 {
     return _trading_pairs;

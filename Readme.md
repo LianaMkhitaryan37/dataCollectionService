@@ -1,5 +1,48 @@
 # Data Collection Service
 
+## Requirements
+
+The Data Collection Service is a Linux-based C++ application that collects and aggregates real-time market data from Binance's WebSocket API. The service must operate stably 24/7, handling all potential failure modes such as network disconnections, parsing errors, and queue overflows.
+
+### Core Functionality
+- Connect to Binance's public WebSocket streams (no authentication required).
+- Subscribe to multiple market trade streams (e.g., `btcusdt@trade`, `ethusdt@trade`).
+- Aggregate statistics in real-time for each trading pair:
+  - Number of trades
+  - Total volume (sum of `price × quantity`)
+  - Minimum and maximum price
+  - Count of buyer-initiated vs. seller-initiated trades
+- Perform aggregation using fixed time windows based on exchange timestamps (e.g., 1-second windows).
+- Write aggregated statistics to a file every N seconds (wall-clock time).
+- Skip writing statistics for trading pairs that have not received any trades since the last write.
+- Output format:
+  ```
+  timestamp=2026-01-12T14:23:20Z
+  symbol=BTCUSDT trades=154 volume=23.51 min=43012.1 max=43189.4 buy=82 sell=72
+  symbol=ETHUSDT trades=231 volume=112.7 min=2289.2 max=2301.8 buy=120 sell=111
+  ```
+
+### Configuration
+- Read configuration from a file (any format acceptable):
+  - List of trading pairs to subscribe to
+  - Aggregation window duration in milliseconds
+  - Serialization interval in milliseconds
+
+### Technical Constraints
+- C++11 or later
+- Use standard library (`std`) and Boost
+- Target platform: Linux
+- Permitted open-source libraries: WebSocket, JSON (e.g., RapidJSON, nlohmann/json), configuration, logging, unit testing
+- Build system: Conan and CMake
+
+### Data Source
+- Binance WebSocket API: https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams
+- Note: Binance may drop subscribed streams; the service must detect and handle such events (e.g., via heartbeat monitoring or stream silence detection).
+
+### Testing and Quality
+- Covered with comprehensive unit tests
+- Architecture must be justified and documented
+
 ## Overview
 
 The Data Collection Service is a high-performance, multi-threaded application designed for real-time data collection from cryptocurrency exchanges, specifically Binance. It employs a decoupled architecture to ensure efficient data ingestion, processing, and persistence without blocking the primary data stream.

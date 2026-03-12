@@ -106,7 +106,8 @@ namespace
 
             if (tradeQueue.pop(ev))
             {
-                aggregator.addTrade(ev.symbol, ev.price, ev.quantity, ev.maker);
+                // use the exchange-provided timestamp for windowing
+                aggregator.addTrade(ev.symbol, ev.price, ev.quantity, ev.maker, ev.timestamp);
                 continue;
             }
 

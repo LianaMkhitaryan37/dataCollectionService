@@ -19,7 +19,7 @@ TEST(StressTests, HandlesSimulatedMarketLoad)
 
                   EXPECT_TRUE(tradeOptional.has_value());
                   decltype(auto) trade = tradeOptional.value();
-                  agg.addTrade(trade.symbol, trade.price, trade.quantity, trade.maker);
+                  agg.addTrade(trade.symbol, trade.price, trade.quantity, trade.maker, trade.timestamp);
 
                   processed++; });
 
@@ -48,7 +48,7 @@ TEST(StressTests, AggregatorHandlesTimeDrift)
 
             EXPECT_TRUE(tradeOptional.has_value());
             decltype(auto) trade = tradeOptional.value();
-            agg.addTrade(trade.symbol, trade.price, trade.quantity, trade.maker);
+            agg.addTrade(trade.symbol, trade.price, trade.quantity, trade.maker, trade.timestamp);
             processed++;
         });
 
